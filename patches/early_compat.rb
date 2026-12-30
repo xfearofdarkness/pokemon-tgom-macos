@@ -93,16 +93,18 @@ module TGMriCompat
   # PE uses this as "can I File.open this path". Directories must not count
   # (macOS File.open(dir) raises EISDIR; RGSS often returned a dummy).
   def install_safe_exists!
-    Kernel.send(:define_method, :safeExists?) do |f|
+    # Essentials defines top-level methods on Object, ahead of Kernel in lookup.
+    Object.send(:define_method, :safeExists?) do |f|
       return false if f.nil? || f == ""
       path = f.to_s
       begin
         return false if File.directory?(path)
         File.exist?(path)
-      rescue Errno::ENOENT, Errno::EINVAL, Errno::EACCES, Errno::EISDIR
+      rescue Errno::ENOENT, Errno::EINVAL, Errno::EACCES, Errno::EISDIR, ArgumentError
         false
       end
     end
+    Object.send(:private, :safeExists?)
   end
 end
 
@@ -124,32 +126,39 @@ TGMriCompat.install_safe_exists!
 module TGSprintfCompat
   module_function
 
-  def coerce_arg(arg)
-    case arg
-    when nil
-      0
-    when String
-      if arg.bytesize == 1
-        arg.ord
-      elsif arg.match?(/\A[+-]?\d+\z/)
-        arg.to_i
-      elsif arg.match?(/\A[+-]?\d+\.\d+\z/)
-        arg.to_f
-      else
-        # Multi-byte / non-numeric: prefer first byte (URL-encode style) when
-        # numeric formats reject the whole string.
-        (arg.bytesize > 0) ? arg.getbyte(0) : 0
-      end
-    when Symbol
-      s = arg.to_s
-      s.match?(/\A[+-]?\d+\z/) ? s.to_i : arg
-    else
-      arg
+  # Let Ruby choose the conversion for each directive. Replacing *every*
+  # string with its first byte also changed labels in formats like "%s x%d".
+  RetryArg = Struct.new(:value) do
+    def to_s
+      value.to_s
+    end
+
+    def inspect
+      value.inspect
+    end
+
+    def to_int
+      return 0 if value.nil?
+      Integer(value.to_s)
+    rescue ArgumentError
+      raise unless value.is_a?(String)
+      return value.to_i if value.match?(/\A[+-]?\d+(?:\.\d+)?\z/)
+      value.getbyte(0) || 0
+    end
+
+    def to_f
+      value.nil? ? 0.0 : Float(value.to_s)
     end
   end
 
   def coerce_args(args)
-    args.map { |a| coerce_arg(a) }
+    args.map do |arg|
+      if arg.nil? || arg.is_a?(String) || arg.is_a?(Symbol)
+        RetryArg.new(arg)
+      else
+        arg
+      end
+    end
   end
 
   def sprintf_retry(orig_method, fmt, args)

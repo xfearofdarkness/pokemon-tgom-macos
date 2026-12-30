@@ -19,7 +19,9 @@ Optional overrides (absolute paths): `TGOM_SUPPORT`, `MKXP_APP`, `MKXP_BIN`, `TG
 ./scripts/test-smoke.sh    # offline checks
 ```
 
-`play.sh` runs `setup-mkxpz.sh` if `MKXP_BIN` is missing, and `setup-game.sh` if the game has no `mkxp.json`. It does not recopy overlays on every launch.
+`play.sh` checks the game archive before installing dependencies. If the engine, Kawariki preload, or a required port is missing, it runs `setup-mkxpz.sh`. A custom engine must already be executable. Set `MKXP_APP` to direct the config copy to a different app bundle.
+
+`play.sh` runs `setup-game.sh` when a generated config or overlay is missing or the configured paths are stale. If only the app's config differs, the launcher copies the game folder's config to the app. It does not compare the contents of installed overlays and ports against the repository. After pulling code changes, use the commands below.
 
 | After you edit | Run |
 |----------------|-----|
@@ -35,7 +37,7 @@ Engine files go in `TGOM_SUPPORT`: `Z-universal.app`, `kawariki/`, `GMGSx.SF2`.
 
 Runtime shims are preferred over rewriting `Data/Scripts.rxdata`. The Map001 gender-picture patch is a data edit, applied only when a real Ruby is available.
 
-`mkxp.json` `preloadScript` order: `patches/early_compat.rb`, then Kawariki `preload.rb`, then `patches/input_fix.rb`. Kawariki then loads `*.kawariki.rb` from the game folder (cwd) after `Scripts.rxdata`, in filename order.
+`mkxp.json` `preloadScript` order: `patches/early_compat.rb`, then Kawariki `preload.rb`, then `patches/input_fix.rb`. Kawariki loads `*.kawariki.rb` from the game folder in filename order during preload. Their `Preload.on_boot` callbacks run just before the game's final script, after Essentials has defined its methods. Define replacements for top-level Essentials helpers at the top level inside those callbacks. A method on `Kernel` loses to an existing method on `Object`.
 
 | Layer | File | When |
 |-------|------|------|
@@ -114,7 +116,7 @@ To re-audit: extend `./scripts/test-smoke.sh`, or inflate `Scripts.rxdata` and g
 ./scripts/test-smoke.sh
 ```
 
-With a local game under `game/Pokemon TGOM 4.2.3/`, more checks run (map data, scripts, overlays). Without it, tooling and Ruby shims still run; map and Scripts scans are skipped. Window-scale assertions live in `scripts/test-smoke.rb`.
+The offline suite runs setup and launcher tests with a simulated engine in a temporary directory. It skips the deployed port comparison when Kawariki is absent. With a local game under `game/Pokemon TGOM 4.2.3/`, more checks run (map data, scripts, overlays). Without it, tooling and Ruby shims still run; map and Scripts scans are skipped. Window-scale assertions live in `scripts/test-smoke.rb`.
 
 In-engine smoke is `game-overlay/zz_smoke_boot.kawariki.rb`. The `zz_` name puts it last among overlays.
 
@@ -122,6 +124,8 @@ In-engine smoke is `game-overlay/zz_smoke_boot.kawariki.rb`. The `zz_` name puts
 TGOM_SMOKE=1 ./scripts/play.sh
 ```
 
-`TGOM_SMOKE=true` is also accepted. Result is written to `logs/smoke_boot_result.txt` when that directory exists, otherwise next to the game or `/tmp`. Recopy overlays with `setup-game.sh` first if you changed `zz_smoke_boot` or the hooks it calls.
+`TGOM_SMOKE=true` is also accepted. This mode skips the Finder desktop query, waits up to 60 seconds for the engine to exit, and requires a fresh passing report and a zero exit status. If it times out, check the game window for a dialog and close it before retrying. Normal launches look for the last overlay's boot message for up to 10 seconds and warn if startup is still unconfirmed.
+
+The result is written to `logs/smoke_boot_result.txt` when that directory exists, otherwise next to the game or `/tmp`. Recopy overlays with `setup-game.sh` first if you changed `zz_smoke_boot` or the hooks it calls.
 
 A check is a pass only if it returns literal `true`. Skipped or unrun paths (for example “no bag yet”) are failures. The bag check constructs a `PokemonBag` and stores a Potion; it does not wait for New Game.

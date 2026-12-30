@@ -13,7 +13,7 @@ STDOUT.sync = true
 Preload.on_boot do |_ctx|
   begin
     # --- fSpecies helpers (Essentials 18 forms) — always reinstall ---
-    Kernel.send(:define_method, :pbGetFSpeciesFromForm) do |species, form = 0|
+    def pbGetFSpeciesFromForm(species, form = 0)
       return species if form == 0
       ret = species
       species = pbGetSpeciesFromFSpecies(species)[0] if species > PBSpecies.maxValue
@@ -24,7 +24,7 @@ Preload.on_boot do |_ctx|
       ret
     end
 
-    Kernel.send(:define_method, :pbGetSpeciesFromFSpecies) do |species|
+    def pbGetSpeciesFromFSpecies(species)
       return [species, 0] if species <= PBSpecies.maxValue
       formdata = pbLoadFormToSpecies
       for i in 1...formdata.length
@@ -36,7 +36,7 @@ Preload.on_boot do |_ctx|
       [species, 0]
     end
 
-    Kernel.send(:define_method, :pbGetRegionalDexLength) do |region|
+    def pbGetRegionalDexLength(region)
       return PBSpecies.maxValue if region < 0
       ret = 0
       dexList = pbLoadRegionalDexes[region]

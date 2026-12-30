@@ -59,7 +59,7 @@ logs/           Launch log and last copied game errorlog
 
 ## Development
 
-See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+See the [development guide](docs/DEVELOPMENT.md) and [review findings and suggested improvements](docs/REVIEW.md).
 
 ## Credits
 

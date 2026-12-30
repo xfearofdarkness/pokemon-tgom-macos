@@ -46,7 +46,7 @@ end
 
 def tg_down?(states, code)
   return false unless states
-  v = states[code]
+  v = states.is_a?(String) ? states.getbyte(code) : states[code]
   # Array of bool (mkxp-z 2.4 Input.raw_key_states) or bytes (System)
   v == true || (v.is_a?(Integer) && v != 0)
 end

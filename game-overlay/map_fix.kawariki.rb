@@ -8,7 +8,7 @@ STDOUT.sync = true
 
 Preload.on_boot do |_ctx|
   begin
-    Kernel.send(:define_method, :pbGetFileChar) do |file|
+    def pbGetFileChar(file)
       return nil if file.nil? || file == ""
       file = canonicalize(file) rescue file
       begin
@@ -37,7 +37,7 @@ Preload.on_boot do |_ctx|
       str
     end
 
-    Kernel.send(:define_method, :pbGetFileString) do |file|
+    def pbGetFileString(file)
       return nil if file.nil? || file == ""
       file = canonicalize(file) rescue file
       begin
@@ -175,27 +175,27 @@ Preload.on_boot do |_ctx|
     end
 
     # When gender/player graphic changes, refresh charset immediately at current tile
-    Kernel.send(:define_method, :pbChangePlayer) do |id|
-        return false if id < 0 || id >= 8
-        meta = pbGetMetadata(0, MetadataPlayerA + id)
-        return false if !meta
-        $Trainer.trainertype = meta[0] if $Trainer
-        $PokemonGlobal.playerID = id
-        $Trainer.metaID = id if $Trainer
-        if $game_player
-          $game_player.character_hue = 0
-          # Prefer walk charset (meta[1]); force string so Sprite_Character reloads
-          new_name = meta[1].to_s
-          $game_player.character_name = new_name
-          $game_player.charsetData = nil if $game_player.respond_to?(:charsetData=)
-          # Snap real coords to tile (avoids one-frame jump from stale subpixels)
-          if defined?(Game_Map::REAL_RES_X)
-            $game_player.instance_variable_set(:@real_x, $game_player.x * Game_Map::REAL_RES_X)
-            $game_player.instance_variable_set(:@real_y, $game_player.y * Game_Map::REAL_RES_Y)
-          end
+    def pbChangePlayer(id)
+      return false if id < 0 || id >= 8
+      meta = pbGetMetadata(0, MetadataPlayerA + id)
+      return false if !meta
+      $Trainer.trainertype = meta[0] if $Trainer
+      $PokemonGlobal.playerID = id
+      $Trainer.metaID = id if $Trainer
+      if $game_player
+        $game_player.character_hue = 0
+        # Prefer walk charset (meta[1]); force string so Sprite_Character reloads
+        new_name = meta[1].to_s
+        $game_player.character_name = new_name
+        $game_player.charsetData = nil if $game_player.respond_to?(:charsetData=)
+        # Snap real coords to tile (avoids one-frame jump from stale subpixels)
+        if defined?(Game_Map::REAL_RES_X)
+          $game_player.instance_variable_set(:@real_x, $game_player.x * Game_Map::REAL_RES_X)
+          $game_player.instance_variable_set(:@real_y, $game_player.y * Game_Map::REAL_RES_Y)
         end
-        true
       end
+      true
+    end
 
     # Gender select uses Show Picture trainer000/001 (NOT map events / trchar*).
     # Original Map001 put male at x=-180 (off-screen left on 512-wide). Safety net

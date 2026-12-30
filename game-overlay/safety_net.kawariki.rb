@@ -58,7 +58,7 @@ Preload.on_boot do |_ctx|
         def setup(id)
           unless tg_map_rxdata_exists?(id)
             Preload.print "safety_net: refuse MapFactory.setup(#{id})"
-            pbMessage(_INTL("This area is not in this game.")) if respond_to?(:pbMessage)
+            pbMessage(_INTL("This area is not in this game.")) if respond_to?(:pbMessage, true)
             return
           end
           __tg_mf_setup(id)
@@ -83,7 +83,7 @@ Preload.on_boot do |_ctx|
           if dest && $game_map && dest != $game_map.map_id && !tg_map_rxdata_exists?(dest)
             $game_temp.player_transferring = false
             $game_temp.transition_processing = false if $game_temp.respond_to?(:transition_processing=)
-            pbMessage(_INTL("This area is not in this game.")) if respond_to?(:pbMessage)
+            pbMessage(_INTL("This area is not in this game.")) if respond_to?(:pbMessage, true)
             return
           end
           __tg_transfer(*args)
@@ -100,8 +100,8 @@ Preload.on_boot do |_ctx|
     end
 
     if respond_to?(:pbStartOver, true)
-      Kernel.send(:alias_method, :__tg_start_over, :pbStartOver) unless Kernel.private_method_defined?(:__tg_start_over)
-      Kernel.send(:define_method, :pbStartOver) do |gameover = false|
+      Object.send(:alias_method, :__tg_start_over, :pbStartOver) unless Object.private_method_defined?(:__tg_start_over)
+      def pbStartOver(gameover = false)
         if $PokemonGlobal && $PokemonGlobal.pokecenterMapId &&
            $PokemonGlobal.pokecenterMapId >= 0 &&
            !tg_map_rxdata_exists?($PokemonGlobal.pokecenterMapId)
@@ -181,11 +181,11 @@ Preload.on_boot do |_ctx|
     end
 
     if respond_to?(:pbResolveBitmap, true)
-      Kernel.send(:alias_method, :__tg_resolve_bitmap, :pbResolveBitmap) unless Kernel.private_method_defined?(:__tg_resolve_bitmap)
-      Kernel.send(:define_method, :pbResolveBitmap) do |x|
+      Object.send(:alias_method, :__tg_resolve_bitmap, :pbResolveBitmap) unless Object.private_method_defined?(:__tg_resolve_bitmap)
+      def pbResolveBitmap(x)
         ret = __tg_resolve_bitmap(x)
-        next ret if ret
-        next nil if x.nil? || x == ""
+        return ret if ret
+        return nil if x.nil? || x == ""
         noext = x.to_s.sub(/\.(bmp|png|gif|jpg|jpeg)\z/i, "")
         found = nil
         %w[.png .PNG .gif .GIF].each do |ext|
@@ -201,14 +201,18 @@ Preload.on_boot do |_ctx|
 
     # --- Mystery Gift / Win32 sockets: never crash, never hang ---
     if respond_to?(:pbDownloadData, true)
-      Kernel.send(:define_method, :pbDownloadData) { |*_args| "" }
+      def pbDownloadData(*_args)
+        ""
+      end
     end
     if respond_to?(:pbPostData, true)
-      Kernel.send(:define_method, :pbPostData) { |*_args| "" }
+      def pbPostData(*_args)
+        ""
+      end
     end
     if respond_to?(:pbDownloadMysteryGift, true)
-      Kernel.send(:define_method, :pbDownloadMysteryGift) do |_trainer|
-        pbMessage(_INTL("This feature is not in this game.")) if respond_to?(:pbMessage)
+      def pbDownloadMysteryGift(_trainer)
+        pbMessage(_INTL("This feature is not in this game.")) if respond_to?(:pbMessage, true)
         _trainer
       end
     end

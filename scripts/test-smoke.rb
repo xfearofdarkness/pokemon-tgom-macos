@@ -178,67 +178,46 @@ if File.file?(KAWARIKI_DUMMY)
          "run: cp patches/dummyPSystem_Utilities.rb \"$HOME/Library/Application Support/RPGM-Launcher/kawariki/ports/\""
   end
 else
-  fail "kawariki ports dummy missing", KAWARIKI_DUMMY
+  if File.file?(File.join(_support, "kawariki", "preload.rb"))
+    fail "kawariki ports dummy missing", KAWARIKI_DUMMY
+  else
+    puts "  SKIP  Kawariki not installed (checking repository patches only)"
+  end
 end
 
 # ---------------------------------------------------------------------------
+require_relative "test-launcher"
+
 section "ItemStorageHelper runtime (Potion / pbItemBall path)"
 
-# Minimal Essentials-18-shaped bag store — mirrors utilities_fix + PItem_Bag
-module ItemStorageHelper
-  def self.pbCanStore?(items, maxsize, maxPerSlot, item, qty)
-    raise "Invalid value for qty: #{qty}" if qty < 0
-    return true if qty == 0
-    for i in 0...maxsize
-      itemslot = items[i]
-      if !itemslot
-        qty -= [qty, maxPerSlot].min
-        return true if qty == 0
-      elsif itemslot[0] == item && itemslot[1] < maxPerSlot
-        newamt = [itemslot[1] + qty, maxPerSlot].min
-        qty -= (newamt - itemslot[1])
-        return true if qty == 0
-      end
-    end
-    false
-  end
+# Run the actual boot hooks against small stand-ins for Essentials.
+module Preload
+  @hooks = []
+  @messages = []
+  class << self
+    attr_reader :messages
 
-  def self.pbStoreItem(items, maxsize, maxPerSlot, item, qty, sorting = false)
-    raise "Invalid value for qty: #{qty}" if qty < 0
-    return true if qty == 0
-    itemPocket = pbGetPocket(item)
-    for i in 0...maxsize
-      itemslot = items[i]
-      if !itemslot
-        items[i] = [item, [qty, maxPerSlot].min]
-        qty -= items[i][1]
-        auto = defined?(BAG_POCKET_AUTO_SORT) ? BAG_POCKET_AUTO_SORT[itemPocket] : false
-        items.sort! if sorting && auto
-        return true if qty == 0
-      elsif itemslot[0] == item && itemslot[1] < maxPerSlot
-        newamt = [itemslot[1] + qty, maxPerSlot].min
-        qty -= (newamt - itemslot[1])
-        itemslot[1] = newamt
-        return true if qty == 0
-      end
+    def on_boot(&hook)
+      @hooks << hook
     end
-    false
-  end
 
-  def self.pbStoreAllOrNone(items, maxsize, maxPerSlot, item, qty)
-    return false unless pbCanStore?(items, maxsize, maxPerSlot, item, qty)
-    pbStoreItem(items, maxsize, maxPerSlot, item, qty, false)
-  end
-
-  def self.pbQuantity(items, maxsize, item)
-    ret = 0
-    for i in 0...maxsize
-      s = items[i]
-      ret += s[1] if s && s[0] == item
+    def boot!
+      pending, @hooks = @hooks, []
+      pending.each { |hook| hook.call(nil) }
     end
-    ret
+
+    def print(message)
+      @messages << message
+      raise message if message.include?(" ERROR:")
+    end
   end
 end
+
+module ItemStorageHelper
+end
+
+load File.join(overlay, "utilities_fix.kawariki.rb")
+Preload.boot!
 
 BAG_POCKET_AUTO_SORT = [false, false, false, false, true, true, false, false, false].freeze
 def pbGetPocket(_item)
@@ -269,28 +248,11 @@ begin
     fail "pbStoreAllOrNone failed", bag.inspect
   end
 
-  # Simulate OLD broken path: must raise NameError (documents the bug we fixed)
-  begin
-    module ItemStorageHelper
-      def self.pbStoreItem_old_broken(items, maxsize, maxPerSlot, item, qty, sorting = false)
-        for i in 0...maxsize
-          if !items[i]
-            items[i] = [item, qty]
-            items.sort! if sorting && POCKETAUTOSORT[0]
-            return true
-          end
-        end
-        false
-      end
-    end
-    ItemStorageHelper.pbStoreItem_old_broken([], 5, 99, 1, 1, true)
-    fail "old POCKETAUTOSORT path did not raise (unexpected)"
-  rescue NameError => e
-    if e.message.include?("POCKETAUTOSORT")
-      pass "confirmed old path would crash: #{e.message.split("\n").first}"
-    else
-      fail "old path raised different NameError", e.message
-    end
+  full = [[:POTION, 998]]
+  if !ItemStorageHelper.pbStoreAllOrNone(full, 1, 999, :POTION, 2) && full == [[:POTION, 998]]
+    pass "pbStoreAllOrNone leaves a full pocket unchanged"
+  else
+    fail "pbStoreAllOrNone partially stored items", full.inspect
   end
 rescue => e
   fail "ItemStorageHelper runtime error", "#{e.class}: #{e.message}"
@@ -313,31 +275,6 @@ begin
     arr[25] = [25, 9001]
     arr
   end
-
-  eval <<~'RUBY', binding, "fSpecies_smoke", 1
-    def pbGetFSpeciesFromForm(species, form = 0)
-      return species if form == 0
-      ret = species
-      species = pbGetSpeciesFromFSpecies(species)[0] if species > PBSpecies.maxValue
-      formData = pbLoadFormToSpecies
-      if formData[species] && formData[species][form] && formData[species][form] > 0
-        ret = formData[species][form]
-      end
-      ret
-    end
-
-    def pbGetSpeciesFromFSpecies(species)
-      return [species, 0] if species <= PBSpecies.maxValue
-      formdata = pbLoadFormToSpecies
-      for i in 1...formdata.length
-        next if !formdata[i]
-        for j in 0...formdata[i].length
-          return [i, j] if formdata[i][j] == species
-        end
-      end
-      [species, 0]
-    end
-  RUBY
 
   if pbGetFSpeciesFromForm(25, 0) == 25 && pbGetFSpeciesFromForm(25, 1) == 9001
     pass "pbGetFSpeciesFromForm base/form"
@@ -483,17 +420,91 @@ else
 end
 
 # ---------------------------------------------------------------------------
+section "Essentials top-level overrides"
+
+# These methods must be replaced even when Object already defines them.
+def pbStartOver(gameover = false)
+  [gameover, $PokemonGlobal.pokecenterMapId]
+end
+
+def pbRxdataExists?(path)
+  path == "Data/Map043"
+end
+
+def pbDownloadData(*)
+  raise "unexpected network call"
+end
+
+def pbResolveBitmap(path)
+  path == "known" ? "known.png" : nil
+end
+
+load File.join(overlay, "safety_net.kawariki.rb")
+Preload.boot!
+$PokemonGlobal = Struct.new(:pokecenterMapId).new(52)
+missing = pbStartOver(true)
+$PokemonGlobal.pokecenterMapId = 43
+if missing == [true, -1] && pbStartOver == [false, 43]
+  pass "respawn falls back only for a missing map"
+else
+  fail "respawn map filter"
+end
+$PokemonGlobal = nil
+if pbDownloadData("unused") == "" && pbResolveBitmap("known") == "known.png"
+  pass "network stub and original bitmap lookup active"
+else
+  fail "top-level method overrides"
+end
+Dir.mktmpdir do |dir|
+  path = File.join(dir, "test")
+  File.write(path + ".GIF", "")
+  if pbResolveBitmap(path).to_s.downcase == path.downcase + ".gif"
+    pass "bitmap fallback finds uppercase GIF"
+  else
+    fail "bitmap extension fallback"
+  end
+end
+
+# ---------------------------------------------------------------------------
+section "Win32 polling and raw keyboard states"
+
+module Graphics
+  def self.update
+  end
+end
+
+module Input
+  def self.raw_key_states
+    Array.new(100, false)
+  end
+end
+
+load File.join(PATCHES, "Win32API.rb")
+load File.join(overlay, "input_fix.kawariki.rb")
+before = Preload.messages.length
+power = Win32API.new("kernel32.dll", "GetSystemPowerStatus", "p", "l")
+if 10.times.all? { power.call("\0" * 12) == 0 } && Preload.messages.length == before
+  pass "unsupported battery polling stays quiet"
+else
+  fail "battery polling returned success or logged a warning"
+end
+
+key = Win32API.new("User32.DLL", "GetAsyncKeyState")
+[[false, true], [0, 1], "\x00\x01".b].each do |pair|
+  states = pair.is_a?(String) ? ("\0" * 4 + pair) : ([0] * 4 + pair)
+  $win32KeyStates = states
+  if key.call(0x41) == 0 && key.call(0x42) == 0x8000 && !tg_down?(states, 4) && tg_down?(states, 5)
+    pass "A released and B held with #{pair.inspect}"
+  else
+    fail "wrong key states for #{pair.inspect}"
+  end
+end
+Graphics.update
+
+# ---------------------------------------------------------------------------
 section "Window scale vs desktop size"
 
 begin
-  unless defined?(Preload)
-    module Preload
-      def self.on_boot(*)
-      end
-      def self.print(*)
-      end
-    end
-  end
   load File.join(overlay, "display_fix.kawariki.rb")
   # 13" 1280x800: 2x height 768 does not fit under dock/menu → 1x
   w, h, n = tg_integer_window_size(1280, 800)
@@ -648,6 +659,14 @@ begin
     pass "normal sprintf paths unchanged"
   else
     fail "normal sprintf regressed"
+  end
+
+  if sprintf("%s x%d", "Potion", nil) == "Potion x0" &&
+      format("%s %d %02x", "Jo", "7", "A") == "Jo 7 41" &&
+      ("%1$s %1$02x" % ["A"]) == "A 41"
+    pass "format retries preserve labels, numbers and reused arguments"
+  else
+    fail "mixed format retry corrupted a text or numeric field"
   end
 
   # --- ruby18 polyfills ---
@@ -855,6 +874,10 @@ end
 section "safeExists? directory / TEMP"
 
 begin
+  # Emulate FileTests overwriting the early shim before the boot hook.
+  def safeExists?(path)
+    File.exist?(path)
+  end
   TGMriCompat.install_safe_exists! if defined?(TGMriCompat)
   tmp = TGMriCompat.ensure_temp! if defined?(TGMriCompat)
   if tmp && File.directory?(tmp)

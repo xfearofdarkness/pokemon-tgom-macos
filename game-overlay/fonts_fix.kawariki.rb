@@ -97,7 +97,7 @@ Preload.on_boot do |_ctx|
       end
     end
 
-    Kernel.send(:define_method, :pbSetSystemFont) do |bitmap|
+    def pbSetSystemFont(bitmap)
       name = tg_pick_system_font
       if defined?(MessageConfig) && MessageConfig.respond_to?(:pbGetSystemFontName)
         n = MessageConfig.pbGetSystemFontName
@@ -106,12 +106,12 @@ Preload.on_boot do |_ctx|
       tg_clean_font!(bitmap.font, name, tg_system_font_size(name))
     end
 
-    Kernel.send(:define_method, :pbSetSmallFont) do |bitmap|
+    def pbSetSmallFont(bitmap)
       name = (Font.exist?("Power Green Small") ? "Power Green Small" : "Arial" rescue "Arial")
       tg_clean_font!(bitmap.font, name, 25)
     end
 
-    Kernel.send(:define_method, :pbSetNarrowFont) do |bitmap|
+    def pbSetNarrowFont(bitmap)
       name = (Font.exist?("Power Green Narrow") ? "Power Green Narrow" : "Arial" rescue "Arial")
       tg_clean_font!(bitmap.font, name, 31)
     end
@@ -169,44 +169,42 @@ Preload.on_boot do |_ctx|
     end
 
     # Essentials helpers: expand width only; keep original y/height
-    if defined?(Kernel) || true
-      Kernel.send(:define_method, :pbDrawShadowText) do |bitmap, x, y, width, height, string, baseColor, shadowColor = nil, align = 0|
-        return if !bitmap || !string
-        string = tg_force_utf8(string)
-        ts = bitmap.text_size(string)
-        width = (width < 0) ? ts.width + 4 : [width, ts.width + 4].max
-        height = (height < 0) ? ts.height : height
-        if shadowColor && shadowColor.alpha > 0
-          bitmap.font.color = shadowColor
-          bitmap.draw_text(x + 2, y, width, height, string, align)
-          bitmap.draw_text(x, y + 2, width, height, string, align)
-          bitmap.draw_text(x + 2, y + 2, width, height, string, align)
-        end
-        if baseColor && baseColor.alpha > 0
-          bitmap.font.color = baseColor
-          bitmap.draw_text(x, y, width, height, string, align)
-        end
+    def pbDrawShadowText(bitmap, x, y, width, height, string, baseColor, shadowColor = nil, align = 0)
+      return if !bitmap || !string
+      string = tg_force_utf8(string)
+      ts = bitmap.text_size(string)
+      width = (width < 0) ? ts.width + 4 : [width, ts.width + 4].max
+      height = (height < 0) ? ts.height : height
+      if shadowColor && shadowColor.alpha > 0
+        bitmap.font.color = shadowColor
+        bitmap.draw_text(x + 2, y, width, height, string, align)
+        bitmap.draw_text(x, y + 2, width, height, string, align)
+        bitmap.draw_text(x + 2, y + 2, width, height, string, align)
       end
+      if baseColor && baseColor.alpha > 0
+        bitmap.font.color = baseColor
+        bitmap.draw_text(x, y, width, height, string, align)
+      end
+    end
 
-      Kernel.send(:define_method, :pbDrawOutlineText) do |bitmap, x, y, width, height, string, baseColor, shadowColor = nil, align = 0|
-        return if !bitmap || !string
-        string = tg_force_utf8(string)
-        ts = bitmap.text_size(string)
-        width = (width < 0) ? ts.width + 4 : [width, ts.width + 4].max
-        height = (height < 0) ? ts.height : height
-        if shadowColor && shadowColor.alpha > 0
-          bitmap.font.color = shadowColor
-          [-2, 0, 2].each do |ox|
-            [-2, 0, 2].each do |oy|
-              next if ox == 0 && oy == 0
-              bitmap.draw_text(x + ox, y + oy, width, height, string, align)
-            end
+    def pbDrawOutlineText(bitmap, x, y, width, height, string, baseColor, shadowColor = nil, align = 0)
+      return if !bitmap || !string
+      string = tg_force_utf8(string)
+      ts = bitmap.text_size(string)
+      width = (width < 0) ? ts.width + 4 : [width, ts.width + 4].max
+      height = (height < 0) ? ts.height : height
+      if shadowColor && shadowColor.alpha > 0
+        bitmap.font.color = shadowColor
+        [-2, 0, 2].each do |ox|
+          [-2, 0, 2].each do |oy|
+            next if ox == 0 && oy == 0
+            bitmap.draw_text(x + ox, y + oy, width, height, string, align)
           end
         end
-        if baseColor && baseColor.alpha > 0
-          bitmap.font.color = baseColor
-          bitmap.draw_text(x, y, width, height, string, align)
-        end
+      end
+      if baseColor && baseColor.alpha > 0
+        bitmap.font.color = baseColor
+        bitmap.draw_text(x, y, width, height, string, align)
       end
     end
 

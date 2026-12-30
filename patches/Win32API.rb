@@ -215,7 +215,10 @@ def memcpy_string(dst, src)
 end
 
 def state_pressed(states, sdl_scan)
-    return states[Scancodes::SDL[sdl_scan]]
+    code = Scancodes::SDL[sdl_scan]
+    return false if code.zero? || !states
+    value = states.is_a?(String) ? states.getbyte(code) : states[code]
+    value == true || (value.is_a?(Integer) && !value.zero?)
 end
 
 def double_state(states, left, right)
@@ -223,7 +226,7 @@ def double_state(states, left, right)
 end
 
 # Don't expose MiniFFI as Win32API
-Object.remove_const :Win32API
+Object.send(:remove_const, :Win32API) if Object.const_defined?(:Win32API, false)
 
 module Win32API
     module Kernel32
@@ -248,7 +251,7 @@ module Win32API
                 res.slice!(size...)
                 res[size-1] = "\0" if appname.nil? or keyname.nil?
             end
-            ret[...res.size] = res
+            ret[0, res.size] = res
             ret[res.size] = "\0"
             res.size
         end
@@ -259,6 +262,8 @@ module Win32API
 
         GetUserDefaultLangID = ->() { 0x09 } # English
         GetUserGeoID = ->(*_args) { 0 }
+        # Essentials polls every frame. Report unavailable without logging each poll.
+        GetSystemPowerStatus = ->(_buffer) { 0 }
 
         GetCurrentThreadId = ->() { 1 }
         GetTempPath = GetTempPathA = ->(buflen, buf) do
@@ -288,11 +293,6 @@ module Win32API
         end
         FindWindowEx = ->(parent, ca, cls, wnd) do
             return 1
-        end
-        GetAsyncKeyState = ->(key) do
-            # Very naive
-            return 128 if Input.pressex? key
-            return 0
         end
         GetClientRect = ->(hWnd, out_rect) do
             return 0 unless hWnd == 1
@@ -429,7 +429,7 @@ module Win32API
 
     Libraries = {
         "kernel32" => Kernel32,
-        "XINPUT1_3" => Xinput13,
+        "xinput1_3" => Xinput13,
         "user32" => User32,
         "steam_api" => SteamAPI,
         "advapi32" => Advapi32,

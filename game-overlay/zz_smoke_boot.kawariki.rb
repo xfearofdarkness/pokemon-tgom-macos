@@ -7,7 +7,7 @@
 STDOUT.sync = true
 
 if ENV["TGOM_SMOKE"].to_s != "1" && ENV["TGOM_SMOKE"].to_s.downcase != "true"
-  Preload.print "smoke_boot: idle (set TGOM_SMOKE=1 to run in-engine checks)"
+  Preload.on_boot { |_ctx| Preload.print "TGOM boot complete" }
 else
   Preload.on_boot do |_ctx|
     results = []
@@ -43,6 +43,26 @@ else
       check.call("home Map043 present") {
         respond_to?(:tg_map_rxdata_exists?, true) && tg_map_rxdata_exists?(43)
       }
+      check.call("directories rejected by file helpers") {
+        !safeExists?("Data") && pbGetFileChar("Data").nil? && pbGetFileString("Data").nil?
+      }
+      check.call("script archive readable") { safeExists?("Data/Scripts.rxdata") }
+      # A Kernel definition can be shadowed by Essentials' top-level methods.
+      # Check the resolved implementations without invoking game actions.
+      {
+        "safety_net" => %i[pbStartOver pbResolveBitmap pbDownloadData pbPostData pbDownloadMysteryGift],
+        "map_fix" => %i[pbGetFileChar pbGetFileString pbChangePlayer],
+        "fonts_fix" => %i[pbSetSystemFont pbDrawShadowText pbDrawOutlineText],
+        "utilities_fix" => %i[pbGetSpeciesFromFSpecies pbGetFSpeciesFromForm pbGetRegionalDexLength]
+      }.each do |overlay, names|
+        check.call("#{overlay} overrides active") {
+          names.each do |name|
+            source = method(name).source_location
+            raise "#{name} resolved to #{source.inspect}" unless source && File.basename(source.first) == "#{overlay}.kawariki.rb"
+          end
+          true
+        }
+      end
 
       # Always exercise a real bag. $PokemonBag is nil until New Game; that
       # is not a pass — construct PokemonBag and store a Potion on it.
@@ -90,6 +110,7 @@ else
       end
     rescue => e
       Preload.print "smoke_boot ERROR: #{e} @ #{e.backtrace&.first}"
+      exit!(1)
     end
   end
   Preload.print "smoke_boot: TGOM_SMOKE=1 — will run checks on_boot"

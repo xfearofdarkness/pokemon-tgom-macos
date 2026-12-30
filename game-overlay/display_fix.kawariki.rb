@@ -31,6 +31,8 @@ def tg_integer_window_size(sw, sh, gw = 512, gh = 384, margin = :windowed)
 end
 
 def tg_mac_desktop_size
+  # A noninteractive smoke run must not wait for Finder automation consent.
+  return nil if %w[1 true].include?(ENV["TGOM_SMOKE"].to_s.downcase)
   out = `osascript -e 'tell application "Finder" to get bounds of window of desktop' 2>/dev/null`
   return nil if out.nil? || out.strip.empty?
   parts = out.strip.split(/\s*,\s*/).map { |x| x.to_i }
@@ -75,7 +77,8 @@ Preload.on_boot do |_ctx|
           Graphics.oldresizescreen(w, h)
         elsif Graphics.respond_to?(:resize_screen)
           # Avoid recursion into Essentials wrapper if possible
-          Graphics.method(:resize_screen).super_method&.call(w, h) rescue Graphics.resize_screen(w, h)
+          resize = Graphics.method(:resize_screen)
+          (resize.super_method || resize).call(w, h)
         end
       rescue => e
         Preload.print "display_fix resize_screen: #{e}"

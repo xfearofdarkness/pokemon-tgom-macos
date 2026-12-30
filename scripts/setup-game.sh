@@ -124,10 +124,7 @@ tg_atomic_write "$GAME/mkxp.json" <<EOF
 }
 EOF
 
-if [[ -d "$SUPPORT/Z-universal.app/Contents" ]]; then
-  mkdir -p "$SUPPORT/Z-universal.app/Contents/Game"
-  cp "$GAME/mkxp.json" "$SUPPORT/Z-universal.app/Contents/Game/mkxp.json"
-fi
+tg_sync_app_config
 echo "  + mkxp.json"
 
 echo "Done. Start with: ./scripts/play.sh"

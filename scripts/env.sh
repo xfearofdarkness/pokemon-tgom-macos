@@ -97,6 +97,13 @@ tg_atomic_write() {
   mv -f "$tmp" "$dest"
 }
 
+tg_sync_app_config() {
+  if [[ -d "$MKXP_APP/Contents" ]]; then
+    mkdir -p "$MKXP_APP/Contents/Game"
+    tg_atomic_write "$MKXP_APP/Contents/Game/mkxp.json" < "$TGOM_GAME/mkxp.json"
+  fi
+}
+
 tg_open_game_dir() {
   mkdir -p "$TGOM_ROOT/game"
   if [[ -x /usr/bin/open ]]; then

@@ -45,7 +45,7 @@ _tg_curl() {
 _tg_zip_safe() {
   local zip="$1" names
   names="$("$TG_UNZIP" -Z1 "$zip")"
-  if printf '%s\n' "$names" | grep -E -q '(^\.\./|/\.\./|/\.\.$|^\.\.$|^/)'; then
+  if grep -Eq '(^|/)\.\.(/|$)|^/' <<< "$names"; then
     echo "Refusing zip with unsafe member paths: $zip" >&2
     exit 1
   fi
@@ -78,7 +78,11 @@ _tg_replace_dir() {
   rm -rf "$bak"
 }
 
-if [[ ! -x "$SUPPORT/Z-universal.app/Contents/MacOS/Z-universal" ]]; then
+if [[ ! -x "$MKXP_BIN" ]]; then
+  if [[ "$MKXP_BIN" != "$SUPPORT/Z-universal.app/Contents/MacOS/Z-universal" ]]; then
+    echo "Custom mkxp-z executable missing or not executable: $MKXP_BIN" >&2
+    exit 1
+  fi
   echo "Downloading mkxp-z (Z-universal)..."
   _tg_tmp="$(_tg_mktemp_dir)"
   _tg_curl \
@@ -109,7 +113,11 @@ else
   echo "mkxp-z already installed."
 fi
 
-if [[ ! -f "$SUPPORT/GMGSx.SF2" ]]; then
+if [[ "$TGOM_SOUNDFONT" != "$SUPPORT/GMGSx.SF2" ]]; then
+  if [[ ! -s "$TGOM_SOUNDFONT" ]]; then
+    echo "Warning: custom soundfont missing or empty: $TGOM_SOUNDFONT" >&2
+  fi
+elif [[ ! -s "$TGOM_SOUNDFONT" ]]; then
   echo "Downloading MIDI soundfont GMGSx.SF2..."
   _tg_tmp="$(_tg_mktemp_dir)"
   if _tg_curl \
@@ -131,7 +139,7 @@ if [[ ! -f "$SUPPORT/GMGSx.SF2" ]]; then
   _tg_tmp=""
 fi
 
-if [[ ! -f "$SUPPORT/kawariki/preload.rb" ]]; then
+if [[ ! -s "$SUPPORT/kawariki/preload.rb" ]]; then
   echo "Downloading Kawariki patches..."
   _tg_tmp="$(_tg_mktemp_dir)"
   _tg_curl \
