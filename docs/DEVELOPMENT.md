@@ -6,7 +6,7 @@ How the compatibility layer is structured and how to change it.
 
 Smoke tests need Ruby. Set `RUBY` to an interpreter, or use one from Command Line Tools / Homebrew.
 
-The game folder and `TGOM_SUPPORT` (default `~/Library/Application Support/RPGM-Launcher`) must be writable. First engine install needs network access. A failed soundfont download is a warning; mkxp-z and Kawariki failing to download is a hard error.
+The game folder and `TGOM_SUPPORT` (default `~/Library/Application Support/TGOM/4.2.3`) must be writable. First engine install needs network access. A failed soundfont download is a warning; mkxp-z and Kawariki failing to download is a hard error.
 
 Optional overrides (absolute paths): `TGOM_SUPPORT`, `MKXP_APP`, `MKXP_BIN`, `TGOM_SOUNDFONT`, `RUBY`.
 
@@ -31,11 +31,29 @@ Optional overrides (absolute paths): `TGOM_SUPPORT`, `MKXP_APP`, `MKXP_BIN`, `TG
 
 `TGOM_VERBOSE=1 ./scripts/play.sh` prints the last lines of the mkxp log after launch. `play.sh` copies the newest `errorlog.txt` or `Game.rxdata.errorlog.txt` from the game folder to `logs/errorlog-latest.txt` at launch, and again if the process exits within a few seconds.
 
-Engine files go in `TGOM_SUPPORT`: `Z-universal.app`, `kawariki/`, `GMGSx.SF2`.
+## Runtime installs
+
+The default installer uses specific assets from the [upstream launcher release](https://github.com/m5kro/mkxp-z/releases/tag/launcher). The asset IDs and SHA-256 values live in `scripts/setup-mkxpz.sh`. Update them together when upgrading.
+
+| Asset | GitHub asset ID | Hash source |
+| --- | --- | --- |
+| Z-universal 2.4.2, build `a4f4500` | 508356553 | [Release metadata](https://api.github.com/repos/m5kro/mkxp-z/releases/assets/508356553) |
+| Kawariki, 2025-01-18 | 221307931 | Locally calculated from the [upstream archive](https://api.github.com/repos/m5kro/mkxp-z/releases/assets/221307931). GitHub lists no digest for this older asset. |
+| GMGSx.SF2 | 453264345 | [Release metadata](https://api.github.com/repos/m5kro/mkxp-z/releases/assets/453264345) |
+
+The installer verifies new and cached files in `TGOM_SUPPORT/downloads/` before extraction. On a checksum mismatch, move the flagged file aside and retry. The soundfont is optional. Running setup without game files populates the cache only.
+
+Each managed runtime has its own `runtime.XXXXXX/` folder. Setup tests a candidate with a disposable copy before atomically updating `active-runtime`. A failure leaves the selected runtime unchanged. Previously activated folders remain available. Use `./scripts/setup-mkxpz.sh --reinstall` to stage a fresh copy from verified downloads. External `MKXP_APP` or `MKXP_BIN` overrides are user-managed. Setup leaves their binaries alone and applies the project ports directly to the configured Kawariki directory.
+
+## Diagnostics
+
+`./scripts/doctor.sh` compares the installed overlays and ports with the checkout, checks paths and both configs, and reports the last launch stage and warning counts. Exit 1 flags an install problem. `./scripts/doctor.sh --redact > logs/report.txt` produces a local summary for sharing. It uses fixed labels and counts instead of reproducing log text. Neither command uploads anything.
+
+The offline suite also uses synthetic archives to exercise checksum rejection and failed activation. For a real disposable save and battle, see the [gameplay checklist](PLAYTEST.md).
 
 ## How a boot is assembled
 
-Runtime shims are preferred over rewriting `Data/Scripts.rxdata`. The Map001 gender-picture patch is a data edit, applied only when a real Ruby is available.
+Runtime shims are preferred over rewriting `Data/Scripts.rxdata`. The optional Map001 edit uses Ruby to write and sync a temporary file beside the map, compare the bytes, deserialize the result and rename it over the original.
 
 `mkxp.json` `preloadScript` order: `patches/early_compat.rb`, then Kawariki `preload.rb`, then `patches/input_fix.rb`. Kawariki loads `*.kawariki.rb` from the game folder in filename order during preload. Their `Preload.on_boot` callbacks run just before the game's final script, after Essentials has defined its methods. Define replacements for top-level Essentials helpers at the top level inside those callbacks. A method on `Kernel` loses to an existing method on `Object`.
 

@@ -1,191 +1,146 @@
 #!/usr/bin/env bash
-# Download mkxp-z (Z-universal), MIDI soundfont, Kawariki + project ports.
-# Then, if the game tree is present, apply game-overlay via setup-game.sh.
+# Install pinned release assets side by side. Only activate a tested runtime.
 set -euo pipefail
-
-_tg_dir="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-if [[ ! -f "$_tg_dir/env.sh" ]]; then
-  echo "Missing $_tg_dir/env.sh" >&2
-  exit 1
-fi
 # shellcheck source=env.sh
-source "$_tg_dir/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 
-SUPPORT="$TGOM_SUPPORT"
-tg_require_abs SUPPORT "$SUPPORT"
+# https://github.com/m5kro/mkxp-z/releases/tag/launcher (release 179015464)
+# GitHub publishes digests for the engine and soundfont. The older Kawariki
+# asset has no published digest. This is the project's verified archive pin.
+engine_id=508356553
+engine_sha=7bc1ef8ea8e4d5f2a75e3147289538677a4fc7600895494f6d0e2f66819079f9
+kaw_id=221307931
+kaw_sha=63acba9051437c51310507f7fd740e9abb7d27a58a78181273ecf347a95ac05d
+sf_id=453264345
+sf_sha=4b1b1e07eef830c395180a067a868d9c6b26d96fd568a68645f79cf874dd9773
 
-TG_CURL="$(tg_bin curl)"
-TG_UNZIP="$(tg_bin unzip)"
-TG_MKTEMP="$(tg_bin mktemp)"
-
-if ! mkdir -p "$SUPPORT" "$TGOM_ROOT/patches" "$TGOM_LOGS"; then
-  echo "Cannot create engine/log directories under $SUPPORT or $TGOM_LOGS." >&2
+if [[ -n "${TGOM_PROFILE:-}" ]] || tg_running; then
+  echo "Close the game and run setup from the main checkout." >&2
   exit 1
 fi
-
-_tg_tmp=""
-_tg_cleanup() {
-  if [[ -n "${_tg_tmp:-}" && -d "$_tg_tmp" ]]; then
-    rm -rf "$_tg_tmp"
-  fi
-}
-trap _tg_cleanup EXIT
-
-_tg_mktemp_dir() {
-  local base="${TMPDIR:-/tmp}"
-  tg_require_abs TMPDIR "$base"
-  "$TG_MKTEMP" -d "${base}/tg-mkxp.XXXXXX"
-}
-
-_tg_curl() {
-  local url="$1" dest="$2"
-  "$TG_CURL" -fL --retry 3 --retry-delay 1 --connect-timeout 30 -o "$dest" "$url"
-}
-
-_tg_zip_safe() {
-  local zip="$1" names
-  names="$("$TG_UNZIP" -Z1 "$zip")"
-  if grep -Eq '(^|/)\.\.(/|$)|^/' <<< "$names"; then
-    echo "Refusing zip with unsafe member paths: $zip" >&2
-    exit 1
-  fi
-}
-
-_tg_replace_dir() {
-  # Move $1 into $2 only after the new tree is present. Never rm a path we
-  # did not just construct from SUPPORT + a fixed name.
-  local src="$1" dest="$2" bak
-  if [[ "$dest" != "$SUPPORT"/* || "$dest" == "$SUPPORT" || "$dest" == "$SUPPORT/" ]]; then
-    echo "Refusing to replace unexpected path: $dest" >&2
-    exit 1
-  fi
-  if [[ ! -e "$src" ]]; then
-    echo "Replace source missing: $src" >&2
-    exit 1
-  fi
-  bak="${dest}.bak.$$"
-  rm -rf "$bak"
-  if [[ -e "$dest" ]]; then
-    mv "$dest" "$bak"
-  fi
-  if ! mv "$src" "$dest"; then
-    if [[ -e "$bak" ]]; then
-      mv "$bak" "$dest" || true
-    fi
-    echo "Failed to install $dest" >&2
-    exit 1
-  fi
-  rm -rf "$bak"
-}
-
-if [[ ! -x "$MKXP_BIN" ]]; then
-  if [[ "$MKXP_BIN" != "$SUPPORT/Z-universal.app/Contents/MacOS/Z-universal" ]]; then
-    echo "Custom mkxp-z executable missing or not executable: $MKXP_BIN" >&2
-    exit 1
-  fi
-  echo "Downloading mkxp-z (Z-universal)..."
-  _tg_tmp="$(_tg_mktemp_dir)"
-  _tg_curl \
-    "https://github.com/m5kro/mkxp-z/releases/download/launcher/Z-universal.zip" \
-    "$_tg_tmp/Z-universal.zip"
-  if ! "$TG_UNZIP" -tqq "$_tg_tmp/Z-universal.zip" >/dev/null; then
-    echo "Downloaded Z-universal.zip failed the zip integrity check." >&2
-    exit 1
-  fi
-  _tg_zip_safe "$_tg_tmp/Z-universal.zip"
-  mkdir -p "$_tg_tmp/extract"
-  "$TG_UNZIP" -q "$_tg_tmp/Z-universal.zip" -d "$_tg_tmp/extract"
-  if [[ ! -d "$_tg_tmp/extract/Z-universal.app/Contents/MacOS" ]]; then
-    echo "Z-universal.zip did not contain Z-universal.app." >&2
-    exit 1
-  fi
-  chmod +x "$_tg_tmp/extract/Z-universal.app/Contents/MacOS/Z-universal" 2>/dev/null || true
-  if [[ ! -x "$_tg_tmp/extract/Z-universal.app/Contents/MacOS/Z-universal" ]]; then
-    echo "Z-universal binary is missing or not executable." >&2
-    exit 1
-  fi
-  _tg_replace_dir "$_tg_tmp/extract/Z-universal.app" "$SUPPORT/Z-universal.app"
-  xattr -dr com.apple.quarantine "$SUPPORT/Z-universal.app" 2>/dev/null || true
-  echo "Installed: $SUPPORT/Z-universal.app"
-  rm -rf "$_tg_tmp"
-  _tg_tmp=""
-else
-  echo "mkxp-z already installed."
+if [[ "${1:-}" != "" && "$1" != "--reinstall" ]]; then
+  echo "Usage: setup-mkxpz.sh [--reinstall]" >&2
+  exit 2
 fi
+support="$TGOM_SUPPORT"
+mkdir -p "$support/downloads" "$TGOM_LOGS"
+scratch="$(mktemp -d "$support/.install.XXXXXX")"
+profile=""
+cleanup() {
+  rm -rf "$scratch"
+  if [[ -n "$profile" ]]; then rm -rf "$profile"; fi
+}
+trap cleanup EXIT
 
-if [[ "$TGOM_SOUNDFONT" != "$SUPPORT/GMGSx.SF2" ]]; then
-  if [[ ! -s "$TGOM_SOUNDFONT" ]]; then
-    echo "Warning: custom soundfont missing or empty: $TGOM_SOUNDFONT" >&2
+verify() {
+  local sum
+  sum="$(/usr/bin/shasum -a 256 "$1")" || return 1
+  [[ "${sum%% *}" == "$2" ]]
+}
+
+asset() {
+  local id="$1" sha="$2" file="$support/downloads/$1"
+  if [[ ! -f "$file" ]]; then
+    echo "Downloading pinned release asset $id..."
+    /usr/bin/curl -fsSL --retry 3 --connect-timeout 30 -H 'Accept: application/octet-stream' \
+      "https://api.github.com/repos/m5kro/mkxp-z/releases/assets/$id" -o "$scratch/$id" || return 1
+    if ! verify "$scratch/$id" "$sha"; then
+      echo "Checksum mismatch on download $id" >&2
+      return 1
+    fi
+    mv "$scratch/$id" "$file" || return 1
+  elif ! verify "$file" "$sha"; then
+    echo "Checksum mismatch. Move the invalid cached file aside and retry: $file" >&2
+    return 1
+  fi
+}
+
+extract() {
+  local file="$support/downloads/$1" names
+  asset "$1" "$2"
+  names="$(/usr/bin/unzip -Z1 "$file")"
+  if grep -Eq '(^|/)\.\.(/|$)|^/' <<< "$names"; then
+    echo "Refusing unsafe archive member paths." >&2
+    exit 1
+  fi
+  /usr/bin/unzip -q "$file" "$3/*" -d "$scratch"
+  [[ -s "$scratch/$3/$4" ]] || { echo "Missing $4 in archive" >&2; exit 1; }
+}
+
+apply_ports() {
+  local dest="$1/kawariki" f
+  mkdir -p "$dest/libs" "$dest/ports"
+  for f in Win32API.rb ruby18.rb; do
+    tg_atomic_write "$dest/libs/$f" < "$TGOM_ROOT/patches/$f"
+  done
+  tg_atomic_write "$dest/ports/dummyPSystem_Utilities.rb" < "$TGOM_ROOT/patches/dummyPSystem_Utilities.rb"
+}
+
+if [[ "$TGOM_SOUNDFONT" == "$support/GMGSx.SF2" && ! -s "$TGOM_SOUNDFONT" ]]; then
+  if asset "$sf_id" "$sf_sha"; then
+    tg_atomic_write "$TGOM_SOUNDFONT" < "$support/downloads/$sf_id"
+  else
+    echo "Warning: optional MIDI soundfont unavailable." >&2
   fi
 elif [[ ! -s "$TGOM_SOUNDFONT" ]]; then
-  echo "Downloading MIDI soundfont GMGSx.SF2..."
-  _tg_tmp="$(_tg_mktemp_dir)"
-  if _tg_curl \
-    "https://musical-artifacts.com/artifacts/841/GMGSx.SF2" \
-    "$_tg_tmp/GMGSx.SF2" \
-    && [[ -s "$_tg_tmp/GMGSx.SF2" ]]; then
-    sz="$(wc -c < "$_tg_tmp/GMGSx.SF2" | tr -d '[:space:]')"
-    if [[ "$sz" =~ ^[0-9]+$ ]] && [[ "$sz" -gt 1000000 ]]; then
-      mv "$_tg_tmp/GMGSx.SF2" "$SUPPORT/GMGSx.SF2"
-    else
-      echo "Warning: soundfont download looked too small (${sz:-0} bytes)." >&2
+  echo "Warning: custom soundfont missing or empty: $TGOM_SOUNDFONT" >&2
+fi
+
+if [[ "$MKXP_BIN" != "$TGOM_RUNTIME/Z-universal.app/Contents/MacOS/Z-universal" ]]; then
+  # The user manages this external app. Never replace or upgrade its binary.
+  [[ -x "$MKXP_BIN" ]] || { echo "Custom engine missing: $MKXP_BIN" >&2; exit 1; }
+  if [[ ! -s "$TGOM_RUNTIME/kawariki/preload.rb" ]]; then
+    extract "$kaw_id" "$kaw_sha" kawariki preload.rb
+    if [[ -e "$TGOM_RUNTIME/kawariki" ]]; then
+      echo "Incomplete custom Kawariki install. Move it aside before setup." >&2
+      exit 1
     fi
-  else
-    echo "Warning: soundfont download failed." >&2
-    echo "Music may be silent until GMGSx.SF2 exists at:" >&2
-    echo "  $SUPPORT/GMGSx.SF2" >&2
+    mv "$scratch/kawariki" "$TGOM_RUNTIME/kawariki"
   fi
-  rm -rf "$_tg_tmp"
-  _tg_tmp=""
+  apply_ports "$TGOM_RUNTIME"
+  if [[ -f "$TGOM_GAME/Data/Scripts.rxdata" ]]; then "$TGOM_ROOT/scripts/setup-game.sh"; fi
+  exit 0
 fi
 
-if [[ ! -s "$SUPPORT/kawariki/preload.rb" ]]; then
-  echo "Downloading Kawariki patches..."
-  _tg_tmp="$(_tg_mktemp_dir)"
-  _tg_curl \
-    "https://github.com/m5kro/mkxp-z/releases/download/launcher/kawariki.zip" \
-    "$_tg_tmp/kawariki.zip"
-  if ! "$TG_UNZIP" -tqq "$_tg_tmp/kawariki.zip" >/dev/null; then
-    echo "Downloaded kawariki.zip failed the zip integrity check." >&2
-    exit 1
-  fi
-  _tg_zip_safe "$_tg_tmp/kawariki.zip"
-  mkdir -p "$_tg_tmp/extract"
-  "$TG_UNZIP" -q "$_tg_tmp/kawariki.zip" -d "$_tg_tmp/extract"
-  if [[ -f "$_tg_tmp/extract/kawariki/preload.rb" ]]; then
-    _tg_replace_dir "$_tg_tmp/extract/kawariki" "$SUPPORT/kawariki"
-  elif [[ -f "$_tg_tmp/extract/preload.rb" ]]; then
-    _tg_replace_dir "$_tg_tmp/extract" "$SUPPORT/kawariki"
-  else
-    echo "kawariki.zip did not contain preload.rb." >&2
-    exit 1
-  fi
-  rm -rf "$_tg_tmp"
-  _tg_tmp=""
+# Reuse verified archives offline. A revision or port change gets a new
+# directory, leaving the running version and its config completely alone.
+revision="$engine_id-$kaw_id"
+if [[ -z "${1:-}" ]] && tg_runtime_ready &&
+   [[ -f "$TGOM_RUNTIME/revision" && "$(cat "$TGOM_RUNTIME/revision")" == "$revision" ]] &&
+   cmp -s "$TGOM_ROOT/patches/Win32API.rb" "$TGOM_RUNTIME/kawariki/libs/Win32API.rb" &&
+   cmp -s "$TGOM_ROOT/patches/ruby18.rb" "$TGOM_RUNTIME/kawariki/libs/ruby18.rb" &&
+   cmp -s "$TGOM_ROOT/patches/dummyPSystem_Utilities.rb" "$TGOM_RUNTIME/kawariki/ports/dummyPSystem_Utilities.rb"; then
+  if [[ -f "$TGOM_GAME/Data/Scripts.rxdata" ]]; then "$TGOM_ROOT/scripts/setup-game.sh"; fi
+  exit 0
 fi
 
-apply_if_present() {
-  local src="$1" dst="$2"
-  if [[ -f "$src" ]]; then
-    mkdir -p "$(dirname "$dst")"
-    cp "$src" "$dst"
-    echo "Applied patch: $(basename "$src")"
-  fi
-}
-apply_if_present "$TGOM_ROOT/patches/dummyPSystem_Utilities.rb" \
-  "$SUPPORT/kawariki/ports/dummyPSystem_Utilities.rb"
-apply_if_present "$TGOM_ROOT/patches/ruby18.rb" \
-  "$SUPPORT/kawariki/libs/ruby18.rb"
-apply_if_present "$TGOM_ROOT/patches/Win32API.rb" \
-  "$SUPPORT/kawariki/libs/Win32API.rb"
-
-if [[ -f "$TGOM_GAME/Data/Scripts.rxdata" ]]; then
-  echo "Game tree found. Applying overlays..."
-  "$TGOM_ROOT/scripts/setup-game.sh"
-else
-  echo
-  echo "No game at: $TGOM_GAME"
-  echo "Extract TGOM 4.2.3 there (see game/README.md), then ./scripts/play.sh"
+extract "$engine_id" "$engine_sha" Z-universal.app Contents/MacOS/Z-universal
+extract "$kaw_id" "$kaw_sha" kawariki preload.rb
+if [[ ! -s "$TGOM_GAME/Data/Scripts.rxdata" ]]; then
+  echo "Downloads verified and cached. Install TGOM and run play.sh to test and activate."
+  exit 0
 fi
-
-echo "Done. Engine ready. Start with: ./scripts/play.sh"
+chmod +x "$scratch/Z-universal.app/Contents/MacOS/Z-universal"
+apply_ports "$scratch"
+profile="$(mktemp -d "$TGOM_ROOT/game/check.XXXXXX")"
+tg_copy_game "$profile/Pokemon TGOM 4.2.3"
+candidate="$(mktemp -d "$support/runtime.XXXXXX")"
+mv "$scratch/Z-universal.app" "$scratch/kawariki" "$candidate/"
+echo "Testing the new runtime on a fresh game copy..."
+if ! (
+  unset MKXP_BIN MKXP_APP
+  export TGOM_PROFILE="${profile##*/}" TGOM_SUPPORT="$candidate" TGOM_SMOKE=1
+  exec "$TGOM_ROOT/scripts/play.sh"
+); then
+  if [[ ! -f "$TGOM_LOGS/${profile##*/}/mkxp.pid" ]]; then
+    rm -rf "$candidate"
+  fi
+  echo "Boot failed. Previous runtime unchanged. See $TGOM_LOGS/${profile##*/}/mkxpz_run.log" >&2
+  exit 1
+fi
+echo "$revision" > "$candidate/revision"
+# Generate the real config only after the test. The next launch also repairs
+# an old config if setup was interrupted before the pointer switch.
+TGOM_SUPPORT="$candidate" "$TGOM_ROOT/scripts/setup-game.sh"
+printf '%s\n' "${candidate##*/}" | tg_atomic_write "$support/active-runtime"
+echo "Activated $candidate"

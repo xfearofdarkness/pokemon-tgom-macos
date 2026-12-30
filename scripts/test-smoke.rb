@@ -16,8 +16,8 @@ require "json"
 ROOT = File.expand_path("..", __dir__)
 GAME = File.join(ROOT, "game", "Pokemon TGOM 4.2.3")
 PATCHES = File.join(ROOT, "patches")
-_support = ENV["TGOM_SUPPORT"]
-_support = File.expand_path("~/Library/Application Support/RPGM-Launcher") if _support.nil? || _support.empty?
+_support = ENV["TGOM_RUNTIME"] || ENV["TGOM_SUPPORT"]
+_support = File.expand_path("~/Library/Application Support/TGOM/4.2.3") if _support.nil? || _support.empty?
 KAWARIKI_DUMMY = File.join(_support, "kawariki", "ports", "dummyPSystem_Utilities.rb")
 
 $fails = []
@@ -175,7 +175,7 @@ if File.file?(KAWARIKI_DUMMY)
     pass "kawariki/ports dummy is in sync with patches/"
   else
     fail "kawariki/ports dummy OUT OF SYNC with patches/",
-         "run: cp patches/dummyPSystem_Utilities.rb \"$HOME/Library/Application Support/RPGM-Launcher/kawariki/ports/\""
+         "run ./scripts/setup-mkxpz.sh"
   end
 else
   if File.file?(File.join(_support, "kawariki", "preload.rb"))
@@ -187,6 +187,7 @@ end
 
 # ---------------------------------------------------------------------------
 require_relative "test-launcher"
+require_relative "test-recovery"
 
 section "ItemStorageHelper runtime (Potion / pbItemBall path)"
 

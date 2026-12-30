@@ -16,3 +16,6 @@ game/**
 # Local debug
 **/font_debug.txt
 **/*.rxdata.bak
+
+# Rotating player saves
+/backups/

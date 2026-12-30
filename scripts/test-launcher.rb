@@ -21,6 +21,15 @@ Dir.mktmpdir("tg-launcher") do |tmp|
     #!/bin/bash
     set -eu
     [[ "$1" == "$PWD" ]]
+    if [[ "${TGOM_PROFILE:-}" == playtest ]]; then
+      [[ ! -e Game.rxdata ]]
+      echo "playtest only" > Game.rxdata
+    fi
+    if [[ -z "${TGOM_SMOKE:-}" ]]; then
+      cmp -s Game.rxdata "$TGOM_BACKUPS/Game-00000001.rxdata" || exit 9
+      echo "backup ready"
+      exit 1
+    fi
     if [[ "$RESULT" != "absent" ]]; then
       echo "failed=$RESULT" > "$TGOM_LOGS/smoke_boot_result.txt"
     fi
@@ -59,4 +68,24 @@ Dir.mktmpdir("tg-launcher") do |tmp|
   end
   run.call("failed checks propagate even with a zero engine exit", "true", 0, 1)
   run.call("engine failure overrides a passing report", "false", 1, 1)
+
+  save = File.join(game, "Game.rxdata")
+  File.write(save, "real save")
+  before = File.read(bundled)
+  output, status = Open3.capture2e(env.merge("RESULT" => "false", "STATUS" => "0"),
+    "/bin/bash", File.join(root, "scripts", "playtest.sh"))
+  test_save = File.join(root, "game", "playtest", "Pokemon TGOM 4.2.3", "Game.rxdata")
+  if status.success? && File.read(test_save).strip == "playtest only" &&
+      File.read(save) == "real save" && File.read(bundled) == before
+    pass "persistent playtest uses a separate save and app config"
+  else
+    fail "playtest isolation", output
+  end
+  output, status = Open3.capture2e(env.merge("TGOM_SMOKE" => nil),
+    "/bin/bash", File.join(root, "scripts", "play.sh"))
+  if !status.success? && output.include?("backup ready")
+    pass "save is backed up before an engine that immediately fails"
+  else
+    fail "launcher backup ordering", output
+  end
 end

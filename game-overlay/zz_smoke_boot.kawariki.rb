@@ -18,7 +18,7 @@ else
           # Only literal true is a pass. Skips, strings, and nil are failures.
           results << [name, ok == true, ok.is_a?(String) ? ok : nil]
         rescue => e
-          results << [name, false, "#{e.class}: #{e.message}"]
+          results << [name, false, "#{e.class}: #{e.message.to_s[0, 240]} @ #{e.backtrace&.first}"]
         end
       end
 
@@ -80,6 +80,13 @@ else
         true
       }
 
+      if ENV["TGOM_GAMEPLAY_CHECK"] == "1"
+        check.call("disposable gameplay round trip") {
+          require File.join(ENV.fetch("TGOM_ROOT"), "scripts", "check-gameplay.rb")
+          tg_check_gameplay
+        }
+      end
+
       lines = results.map { |n, ok, d|
         "#{ok ? "PASS" : "FAIL"}  #{n}#{d ? " — #{d}" : ""}"
       }
@@ -92,7 +99,7 @@ else
       ].join("\n")
 
       candidates = [
-        File.expand_path("../../logs/smoke_boot_result.txt", Dir.pwd),
+        File.join(ENV["TGOM_LOGS"] || File.expand_path("../../logs", Dir.pwd), "smoke_boot_result.txt"),
         File.expand_path("smoke_boot_result.txt", Dir.pwd),
         "/tmp/tg_smoke_boot_result.txt"
       ]

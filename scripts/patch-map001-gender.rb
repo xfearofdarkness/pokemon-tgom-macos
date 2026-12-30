@@ -87,7 +87,20 @@ ev.pages[0].list.each do |c|
   end
 end
 if changed > 0
-  File.write(path, Marshal.dump(map))
+  require "tempfile"
+  bytes = Marshal.dump(map)
+  Tempfile.create([".Map001-", ".tmp"], File.dirname(path)) do |tmp|
+    tmp.binmode
+    tmp.chmod(File.stat(path).mode & 0o777)
+    tmp.write(bytes)
+    tmp.flush
+    tmp.fsync
+    tmp.rewind
+    check = tmp.read
+    raise "Map001 verification failed" unless check == bytes && Marshal.load(check).is_a?(RPG::Map)
+    tmp.close
+    File.rename(tmp.path, path)
+  end
   puts "  + Map001 gender pictures updated (#{changed} cmds)"
 else
   puts "  · Map001 gender pictures already OK"

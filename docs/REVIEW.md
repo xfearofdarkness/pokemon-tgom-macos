@@ -17,11 +17,9 @@ The boot test exits before the main game starts. It exercises a temporary bag an
 
 A disposable install under `/private/tmp` showed “Unable to load scripts from 'Data/Scripts.rxdata'”. The same archive booted from a project-local copy and the regular install. The cause of the temporary-directory failure is unresolved. Keep the checkout in a normal user folder. If the dialog recurs, check the extraction, run `./scripts/setup-game.sh` to rebuild both configs, then run `TGOM_SMOKE=1 ./scripts/play.sh` and inspect the log.
 
-## Suggested improvements, in priority order
+## Follow-up work
 
-1. **Protect saves and patched data.** Keep a rotating backup of `Game.rxdata` before launch. Write the optional Map001 edit to a temporary file, verify it, then rename it. Test recovery from an interrupted write using disposable files.
-2. **Make engine installs reproducible.** Pin the engine and Kawariki downloads to specific releases and verify their published checksums before extraction. Keep the previous working install until the new one passes a boot test.
-3. **Run offline checks on every pull request.** Start with a clean macOS runner and run ShellCheck and `./scripts/test-smoke.sh`. Keep the game files, engine and saves out of CI.
-4. **Add a short gameplay checklist.** Use a disposable save to test New Game, name entry, item pickup, a battle, defeat and respawn, map travel, fullscreen switching, saving and reloading.
-5. **Isolate each game's runtime.** Give this project its own support directory so other launcher installs cannot replace its ports or config. Add a diagnostic command that reports the active paths and any outdated patch copies.
-6. **Make failures easier to report.** Record the last completed boot stage and summarize repeated warnings. Include an option to remove local paths and player names before sharing logs.
+- [Save recovery](../README.md#saves-and-recovery) keeps five snapshots. The Map001 patch verifies a temporary file before renaming it. The offline suite simulates an interruption before replacement.
+- [Runtime setup](DEVELOPMENT.md#runtime-installs) pins each download, checks its SHA-256 and tests a new managed runtime before activation. Each game version has a dedicated support folder.
+- The [gameplay checklist](PLAYTEST.md) includes an automated round trip on a disposable save and a manual pass for presentation and controls.
+- `./scripts/doctor.sh` checks deployed files and summarizes the last launch. Use `--redact` for a shareable summary.

@@ -1,7 +1,7 @@
 # Early Ruby 1.8 + capture native mkxp Input before Essentials overwrites it
 # Prefer deployed Kawariki copy, fall back to this repo's patches/ruby18.rb
-_ruby18_support = ENV["TGOM_SUPPORT"]
-_ruby18_support = File.expand_path("~/Library/Application Support/RPGM-Launcher") if _ruby18_support.nil? || _ruby18_support.empty?
+_ruby18_support = ENV["TGOM_RUNTIME"] || ENV["TGOM_SUPPORT"]
+_ruby18_support = File.expand_path("~/Library/Application Support/TGOM/4.2.3") if _ruby18_support.nil? || _ruby18_support.empty?
 _ruby18_candidates = [
   File.expand_path("kawariki/libs/ruby18.rb", _ruby18_support),
   File.expand_path("ruby18.rb", __dir__)

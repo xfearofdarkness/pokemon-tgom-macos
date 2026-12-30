@@ -21,9 +21,33 @@ fi
 export TGOM_ROOT="$ROOT"
 export TGOM_GAME="$ROOT/game/Pokemon TGOM 4.2.3"
 export TGOM_LOGS="$ROOT/logs"
-export TGOM_SUPPORT="${TGOM_SUPPORT:-$HOME/Library/Application Support/RPGM-Launcher}"
-export MKXP_APP="${MKXP_APP:-$TGOM_SUPPORT/Z-universal.app}"
-export MKXP_BIN="${MKXP_BIN:-$MKXP_APP/Contents/MacOS/Z-universal}"
+export TGOM_SUPPORT="${TGOM_SUPPORT:-$HOME/Library/Application Support/TGOM/4.2.3}"
+export TGOM_BACKUPS="$ROOT/backups"
+# An isolated playtest has its own game, log, and save directories.
+if [[ -n "${TGOM_PROFILE:-}" ]]; then
+  if [[ "$TGOM_PROFILE" != playtest && ! "$TGOM_PROFILE" =~ ^check\.[a-zA-Z0-9]{6}$ ]]; then
+    echo "Invalid test profile" >&2
+    exit 1
+  fi
+  TGOM_GAME="$ROOT/game/$TGOM_PROFILE/Pokemon TGOM 4.2.3"
+  TGOM_LOGS="$ROOT/logs/$TGOM_PROFILE"
+  TGOM_BACKUPS="$ROOT/game/$TGOM_PROFILE/backups"
+fi
+
+# An atomic pointer selects a tested install. Existing standalone installs
+# with explicit overrides can still use the flat layout.
+export TGOM_RUNTIME="$TGOM_SUPPORT"
+if [[ -f "$TGOM_SUPPORT/active-runtime" ]]; then
+  _tg_active="$(cat "$TGOM_SUPPORT/active-runtime")"
+  if [[ ! "$_tg_active" =~ ^runtime\.[a-zA-Z0-9]{6}$ ]]; then
+    echo "Invalid active-runtime in $TGOM_SUPPORT" >&2
+    exit 1
+  fi
+  TGOM_RUNTIME="$TGOM_SUPPORT/$_tg_active"
+fi
+# Compute defaults anew in child scripts after an install changes the pointer.
+MKXP_APP="${MKXP_APP:-$TGOM_RUNTIME/Z-universal.app}"
+MKXP_BIN="${MKXP_BIN:-$MKXP_APP/Contents/MacOS/Z-universal}"
 export TGOM_SOUNDFONT="${TGOM_SOUNDFONT:-$TGOM_SUPPORT/GMGSx.SF2}"
 
 tg_require_abs() {
@@ -92,7 +116,7 @@ tg_json_escape() {
 
 tg_atomic_write() {
   local dest="$1" tmp
-  tmp="${dest}.tmp.$$"
+  tmp="$(mktemp "${dest}.tmp.XXXXXX")" || return 1
   cat > "$tmp" || { rm -f "$tmp"; return 1; }
   mv -f "$tmp" "$dest"
 }
@@ -137,4 +161,30 @@ tg_copy_errorlog() {
     return 0
   fi
   return 1
+}
+
+tg_running() {
+  local pid
+  [[ -f "$TGOM_LOGS/mkxp.pid" ]] || return 1
+  pid="$(cat "$TGOM_LOGS/mkxp.pid")" || return 1
+  [[ "$pid" =~ ^[1-9][0-9]*$ ]] && kill -0 -- "$pid" 2>/dev/null
+}
+
+tg_runtime_ready() {
+  [[ -x "$MKXP_BIN" && -s "$TGOM_RUNTIME/kawariki/preload.rb" &&
+     -s "$TGOM_RUNTIME/kawariki/libs/Win32API.rb" &&
+     -s "$TGOM_RUNTIME/kawariki/libs/ruby18.rb" &&
+     -s "$TGOM_RUNTIME/kawariki/ports/dummyPSystem_Utilities.rb" ]]
+}
+
+# Only copy game distribution files. Never copy a save, a local config,
+# another project's overlays or symlinks into a disposable game.
+tg_copy_game() {
+  local dest="$1" part
+  mkdir -p "$dest"
+  for part in Data Graphics Audio Fonts PBS Game.exe RGSS102E.dll RGSS104E.dll gif.dll rubyscreen.dll; do
+    if [[ -e "$TGOM_GAME/$part" ]]; then
+      rsync -rt "$TGOM_GAME/$part" "$dest/"
+    fi
+  done
 }

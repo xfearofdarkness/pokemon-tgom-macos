@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Only player-facing command: install engine if needed, then launch.
+# Install the engine if needed, back up the save, then launch.
 # Contributor steps stay in setup-mkxpz.sh / setup-game.sh.
 set -euo pipefail
 
@@ -27,8 +27,8 @@ if [[ ! -r "$TGOM_GAME/Data/Scripts.rxdata" || ! -s "$TGOM_GAME/Data/Scripts.rxd
 fi
 
 if [[ -f "$TGOM_LOGS/mkxp.pid" ]]; then
-  old="$(tr -d '[:space:]' < "$TGOM_LOGS/mkxp.pid" 2>/dev/null || true)"
-  if [[ "$old" =~ ^[1-9][0-9]*$ ]] && kill -0 -- "$old" 2>/dev/null; then
+  if tg_running; then
+    old="$(cat "$TGOM_LOGS/mkxp.pid")"
     echo "Game already running (PID $old). Bring the window to the front."
     if $smoke; then
       echo "Close the game before running the boot test." >&2
@@ -40,19 +40,21 @@ if [[ -f "$TGOM_LOGS/mkxp.pid" ]]; then
 fi
 
 # A previous setup may have stopped after installing just the app.
-if [[ ! -x "$MKXP_BIN" || ! -s "$TGOM_SUPPORT/kawariki/preload.rb" ||
-      ! -s "$TGOM_SUPPORT/kawariki/libs/Win32API.rb" ||
-      ! -s "$TGOM_SUPPORT/kawariki/libs/ruby18.rb" ||
-      ! -s "$TGOM_SUPPORT/kawariki/ports/dummyPSystem_Utilities.rb" ]]; then
+if ! tg_runtime_ready; then
+  if [[ -n "${TGOM_PROFILE:-}" || -n "${TGOM_SETUP_RETRIED:-}" ]]; then
+    echo "Incomplete runtime at $TGOM_RUNTIME" >&2
+    exit 1
+  fi
   echo "Completing mkxp-z and Kawariki setup..."
   "$TGOM_ROOT/scripts/setup-mkxpz.sh"
+  TGOM_SETUP_RETRIED=1 exec "$TGOM_ROOT/scripts/play.sh"
 fi
 
 # Generated configs have absolute paths. Refresh them after a move.
 tg_game_ready() {
   local cfg="$TGOM_GAME/mkxp.json" path f
   [[ -s "$cfg" && -s "$TGOM_GAME/Game.ini" ]] || return 1
-  for path in "$TGOM_GAME" "$TGOM_SUPPORT/kawariki/preload.rb" \
+  for path in "$TGOM_GAME" "$TGOM_RUNTIME/kawariki/preload.rb" \
       "$TGOM_ROOT/patches/early_compat.rb" "$TGOM_ROOT/patches/input_fix.rb" "$TGOM_SOUNDFONT"; do
     grep -Fq "\"$(tg_json_escape "$path")\"" "$cfg" || return 1
   done
@@ -77,6 +79,9 @@ export TMP="${TMP:-$TMPDIR}"
 tg_require_abs TEMP "$TEMP"
 mkdir -p "$TEMP"
 
+if ! $smoke; then
+  "$TGOM_ROOT/scripts/save.sh" backup
+fi
 tg_copy_errorlog >/dev/null || true
 
 report="$TGOM_LOGS/smoke_boot_result.txt"
@@ -86,7 +91,8 @@ if $smoke; then
 fi
 log="$TGOM_LOGS/mkxpz_run.log"
 cd "$TGOM_GAME"
-"$MKXP_BIN" "$TGOM_GAME" > "$log" 2>&1 &
+printf '[tg-stage] launcher ready\n' > "$log"
+"$MKXP_BIN" "$TGOM_GAME" >> "$log" 2>&1 &
 pid=$!
 echo "$pid" > "$TGOM_LOGS/mkxp.pid"
 
@@ -141,6 +147,6 @@ else
   if tg_copy_errorlog; then
     echo "Copied game error log to $TGOM_LOGS/errorlog-latest.txt" >&2
   fi
-  echo "Include that log (and errorlog-latest.txt if present) in a bug report." >&2
+  echo "Run ./scripts/doctor.sh --redact for a shareable report." >&2
   exit 1
 fi

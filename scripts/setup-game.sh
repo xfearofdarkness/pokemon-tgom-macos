@@ -13,7 +13,7 @@ source "$_tg_dir/env.sh"
 
 OVERLAY="$TGOM_ROOT/game-overlay"
 GAME="$TGOM_GAME"
-SUPPORT="$TGOM_SUPPORT"
+SUPPORT="$TGOM_RUNTIME"
 
 tg_require_abs OVERLAY "$OVERLAY"
 tg_require_abs GAME "$GAME"
